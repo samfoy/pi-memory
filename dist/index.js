@@ -1236,7 +1236,7 @@ function mergeMemorySettings(config, memorySettings) {
   if (typeof m.perTurnInjection === "boolean") {
     config.perTurnInjection = m.perTurnInjection;
   }
-  if (m.injectionMode === "system-prompt" || m.injectionMode === "message") {
+  if (m.injectionMode === "system-prompt" || m.injectionMode === "message" || m.injectionMode === "off") {
     config.injectionMode = m.injectionMode;
   }
   if (typeof m.consolidationModel === "string" && m.consolidationModel.trim()) {
@@ -1447,7 +1447,7 @@ function index_default(pi) {
           }
         }, 5e3);
       }
-      if (injectorConfig.perTurnInjection === false) {
+      if (injectorConfig.perTurnInjection === false && injectorConfig.injectionMode !== "off") {
         try {
           const alreadyInjected = ctx.sessionManager.getEntries().some(
             (e) => e.type === "custom_message" && e.customType === "pi-memory-context"
@@ -1478,7 +1478,7 @@ function index_default(pi) {
   });
   pi.on("before_agent_start", async (event, ctx) => {
     if (!store) return;
-    if (injectorConfig.perTurnInjection === false) return;
+    if (injectorConfig.perTurnInjection === false || injectorConfig.injectionMode === "off") return;
     if (injectorConfig.injectionMode === "system-prompt") {
       const { text: text2 } = await buildContextBlock(store, ctx.cwd, event.prompt, injectorConfig);
       return text2 ? { systemPrompt: `${event.systemPrompt}

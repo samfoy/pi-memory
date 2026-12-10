@@ -104,6 +104,12 @@ describe("readSettingsConfig", () => {
     assert.equal(cfg.perTurnInjection, false);
   });
 
+  it('reads injectionMode = "off"', () => {
+    writeProjectSettings({ memory: { injectionMode: "off" } });
+    const cfg = readSettingsConfig(tmpProject);
+    assert.equal(cfg.injectionMode, "off");
+  });
+
   it("ignores non-boolean perTurnInjection", () => {
     writeProjectSettings({ memory: { perTurnInjection: "yes" } });
     const cfg = readSettingsConfig(tmpProject);
