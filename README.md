@@ -94,6 +94,7 @@ Retrieval is FTS5 keyword search by default; vector matching is available as an 
 | *(default)* | Per-turn retrieval, stored as a hidden `pi-memory-recall` message |
 | `"injectionMode": "system-prompt"` | Per-turn retrieval appended to the system prompt (legacy 1.4.x). A topic shift invalidates the prefix cache from the system prompt onward. |
 | `"perTurnInjection": false` | No per-turn retrieval. One hidden `<memory>` message (customType `pi-memory-context`) is injected once at `session_start` with a fallback dump of preferences, cwd project context, tool preferences, lessons and identity, capped at 8KB. |
+| `"injectionMode": "off"` | Nothing is added to the context, per turn or at `session_start`. Memory is still consolidated and stays reachable through `memory_search`, `memory_lessons` and the other tools, so the model decides when to look. Lessons are not injected either. |
 
 ```json
 {

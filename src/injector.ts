@@ -73,9 +73,12 @@ export interface InjectorConfig {
    *
    * false: no per-turn retrieval; a one-shot fallback block (all relevant
    * memory, 8KB cap) is injected as a hidden message at session_start.
+   *
+   * `injectionMode: "off"` adds nothing to the context in either case; memory
+   * is reached only through the memory tools.
    */
   perTurnInjection?: boolean;
-  injectionMode?: "system-prompt" | "message";
+  injectionMode?: "system-prompt" | "message" | "off";
   /**
    * Model string passed to `pi --model` for session-end consolidation.
    * When omitted, the built-in default is used.  Useful for users on

@@ -2,7 +2,13 @@
 
 All notable changes to `@samfp/pi-memory`. Versions follow [semver](https://semver.org/).
 
-## [1.7.0] - 2026-11-11
+## [1.7.0] - 2026-12-10
+
+### Added
+
+- `injectionMode: "off"` adds no memory to the context, per turn or at
+  `session_start` (it overrides the `perTurnInjection: false` dump). Memory is
+  still consolidated and searchable through the tools.
 
 ### Changed
 

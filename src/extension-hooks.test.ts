@@ -221,6 +221,31 @@ describe("per-turn injection through the hooks", () => {
     }
   });
 
+  it('injectionMode "off" adds nothing per turn and leaves the memory tools working', async () => {
+    const h = await seeded({ injectionMode: "off" });
+    try {
+      assert.equal(await ask(h, "which editor do I use?"), undefined);
+      assert.equal(h.sent.length, 0);
+      const found = await h.call("memory_search", { query: "editor" });
+      assert.match(JSON.stringify(found), /neovim/);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it('injectionMode "off" also skips the session_start dump of perTurnInjection: false', async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = createHarness({ perTurnInjection: false, injectionMode: "off" });
+    try {
+      await h.handlers.get("session_start")!({}, h.ctx);
+      await h.call("memory_remember", { type: "fact", key: "pref.editor", value: "neovim editor" });
+      await h.handlers.get("session_start")!({}, h.ctx);
+      assert.equal(h.sent.length, 0);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   it("perTurnInjection: false injects once at session_start instead", async (t) => {
     // session_start with a non-empty store arms a 5s status-clear timer.
     t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -177,7 +177,7 @@ function mergeMemorySettings(config: InjectorConfig, memorySettings: unknown): v
   if (typeof m.perTurnInjection === "boolean") {
     config.perTurnInjection = m.perTurnInjection;
   }
-  if (m.injectionMode === "system-prompt" || m.injectionMode === "message") {
+  if (m.injectionMode === "system-prompt" || m.injectionMode === "message" || m.injectionMode === "off") {
     config.injectionMode = m.injectionMode;
   }
   if (typeof m.consolidationModel === "string" && m.consolidationModel.trim()) {
@@ -525,7 +525,7 @@ export default function (pi: ExtensionAPI) {
       // of mutating systemPrompt. System prompt is now permanently stable,
       // guaranteeing cache hits on the system prompt prefix regardless of topic.
       // The session_start fallback dump is opt-in via `perTurnInjection: false`.
-      if (injectorConfig.perTurnInjection === false) {
+      if (injectorConfig.perTurnInjection === false && injectorConfig.injectionMode !== "off") {
         try {
           const alreadyInjected = ctx.sessionManager
             .getEntries()
@@ -560,7 +560,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event, ctx) => {
     if (!store) return;
-    if (injectorConfig.perTurnInjection === false) return;
+    if (injectorConfig.perTurnInjection === false || injectorConfig.injectionMode === "off") return;
 
     if (injectorConfig.injectionMode === "system-prompt") {
       const { text } = await buildContextBlock(store, ctx.cwd, event.prompt, injectorConfig);
