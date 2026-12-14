@@ -2,6 +2,17 @@
 
 All notable changes to `@samfp/pi-memory`. Versions follow [semver](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `searchSemantic` and `searchLessons` now handle CJK queries without spaces
+  (e.g. a natural Chinese sentence). CJK runs are split into character bigrams
+  and ranked by IDF-weighted substring matches, instead of relying on the FTS5
+  tokenizer and a whitespace-split `includes()` fallback that returned nothing
+  for unspaced CJK text. This also fixes per-turn recall and selective lesson
+  injection for CJK prompts (#22).
+
 ## [1.7.0] - 2026-12-10
 
 ### Added

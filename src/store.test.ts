@@ -82,6 +82,38 @@ describe("MemoryStore", () => {
       assert.ok(Array.isArray(results));
     });
 
+    it("searchSemantic: Chinese substring query", () => {
+      store.setSemantic("mimo.usage", "查询小米 MiMo 套餐用量必须用 agent-browser", 0.9, "user");
+      assert.ok(store.searchSemantic("小米").some(r => r.key === "mimo.usage"));
+      assert.ok(store.searchSemantic("套餐").some(r => r.key === "mimo.usage"));
+    });
+
+    it("searchSemantic: natural Chinese sentence query (no spaces)", () => {
+      store.setSemantic("tool.feishu", "帮我把这个飞书文档的标题改一下，注意保留原有格式", 0.9, "user");
+      const results = store.searchSemantic("帮我把飞书文档的标题改一下");
+      assert.ok(results.some(r => r.key === "tool.feishu"));
+    });
+
+    it("searchSemantic: ranks Chinese entries with more matching terms first", () => {
+      store.setSemantic("deploy.check", "部署生产环境前先运行测试", 0.9, "user");
+      store.setSemantic("test.short", "测试", 0.9, "user");
+      const results = store.searchSemantic("部署生产环境前先运行测试");
+      assert.ok(results.length >= 2);
+      assert.equal(results[0].key, "deploy.check");
+    });
+
+    it("searchSemantic: mixed English and Chinese query matches both kinds of entries", () => {
+      store.setSemantic("pref.notes", "use feishu for team notes", 0.9, "user");
+      store.setSemantic("note.feishu", "修改飞书文档标题需保留原有格式", 0.9, "user");
+      const results = store.searchSemantic("feishu 修正文档标题");
+      assert.ok(results.some(r => r.key === "pref.notes"));
+      assert.ok(results.some(r => r.key === "note.feishu"));
+    });
+
+    it("searchSemantic: punctuation-only Chinese query returns no results", () => {
+      assert.equal(store.searchSemantic("，。；").length, 0);
+    });
+
     it("touchAccessed updates last_accessed", () => {
       store.setSemantic("pref.accessed_test", "some value", 0.9, "user");
       const before = store.getSemantic("pref.accessed_test");
@@ -160,6 +192,17 @@ describe("MemoryStore", () => {
     it("searchLessons returns empty for nonsense", () => {
       const results = store.searchLessons("xyzzy12345 qqqqq", 10);
       assert.equal(results.length, 0);
+    });
+
+    it("searchLessons: natural Chinese sentence query", () => {
+      store.addLesson("修改飞书文档标题时必须保留原有格式", "writing", "user", false);
+      store.addLesson("部署生产环境前必须先运行测试", "testing", "user", false);
+
+      const feishu = store.searchLessons("帮我把飞书文档的标题改一下", 10);
+      assert.ok(feishu.some(r => r.rule.includes("飞书文档标题")));
+
+      const deploy = store.searchLessons("上线部署生产环境之前要做什么", 10);
+      assert.ok(deploy.some(r => r.rule.includes("部署生产环境")));
     });
 
     it("project field is null when not provided", () => {
