@@ -269,9 +269,11 @@ var MemoryStore = class {
     return this.db.prepare("SELECT * FROM semantic ORDER BY updated_at DESC LIMIT ?").all(limit);
   }
   searchSemantic(query, limit = 10) {
-    const terms = query.trim().split(/\s+/).filter(Boolean);
+    const terms = buildSearchTerms(query);
     if (terms.length === 0) return [];
-    if (!this.hasFTS5) return this._searchSemanticFallback(query, limit);
+    if (!this.hasFTS5 || CJK_CHAR.test(query)) {
+      return this._searchSemanticFallback(terms, limit);
+    }
     const ftsQuery = terms.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR ");
     try {
       const rows = this.db.prepare(`
@@ -283,20 +285,15 @@ var MemoryStore = class {
         LIMIT ?
       `).all(ftsQuery, limit);
       if (rows.length > 0) return rows;
-      return this._searchSemanticFallback(query, limit);
+      return this._searchSemanticFallback(terms, limit);
     } catch {
-      return this._searchSemanticFallback(query, limit);
+      return this._searchSemanticFallback(terms, limit);
     }
   }
-  _searchSemanticFallback(query, limit) {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  _searchSemanticFallback(terms, limit) {
     if (terms.length === 0) return [];
     const all = this.db.prepare("SELECT * FROM semantic").all();
-    return all.map((entry) => {
-      const text = `${entry.key} ${entry.value}`.toLowerCase();
-      const matches = terms.filter((t) => text.includes(t)).length;
-      return { entry, score: matches / terms.length };
-    }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map(({ entry }) => entry);
+    return rankByTerms(all, terms, (entry) => `${entry.key} ${entry.value}`, limit);
   }
   touchAccessed(keys) {
     if (keys.length === 0) return;
@@ -366,9 +363,11 @@ var MemoryStore = class {
    * falls back to substring matching. Returns lessons ranked by relevance.
    */
   searchLessons(query, limit = 20) {
-    const terms = query.trim().split(/\s+/).filter(Boolean);
+    const terms = buildSearchTerms(query);
     if (terms.length === 0) return [];
-    if (!this.hasFTS5) return this._searchLessonsFallback(query, limit);
+    if (!this.hasFTS5 || CJK_CHAR.test(query)) {
+      return this._searchLessonsFallback(terms, limit);
+    }
     const ftsQuery = terms.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR ");
     try {
       const rows = this.db.prepare(`
@@ -381,20 +380,16 @@ var MemoryStore = class {
       `).all(ftsQuery, limit);
       const mapped = rows.map((r) => ({ ...r, negative: !!r.negative, project: r.project ?? null }));
       if (mapped.length > 0) return mapped;
-      return this._searchLessonsFallback(query, limit);
+      return this._searchLessonsFallback(terms, limit);
     } catch {
-      return this._searchLessonsFallback(query, limit);
+      return this._searchLessonsFallback(terms, limit);
     }
   }
-  _searchLessonsFallback(query, limit) {
-    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  _searchLessonsFallback(terms, limit) {
     if (terms.length === 0) return [];
     const all = this.db.prepare("SELECT * FROM lessons WHERE is_deleted = 0").all();
-    return all.map((entry) => {
-      const text = `${entry.rule} ${entry.category}`.toLowerCase();
-      const matches = terms.filter((t) => text.includes(t)).length;
-      return { entry: { ...entry, negative: !!entry.negative, project: entry.project ?? null }, score: matches / terms.length };
-    }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map(({ entry }) => entry);
+    const ranked = rankByTerms(all, terms, (entry) => `${entry.rule} ${entry.category}`, limit);
+    return ranked.map((entry) => ({ ...entry, negative: !!entry.negative, project: entry.project ?? null }));
   }
   deleteLesson(id) {
     return this.withLock(() => {
@@ -431,6 +426,57 @@ var MemoryStore = class {
     this.db.close();
   }
 };
+var CJK_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]+/g;
+var CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+function buildSearchTerms(query, maxTerms = 40) {
+  const terms = [];
+  for (const chunk of query.trim().split(/\s+/).filter(Boolean)) {
+    const cjkRuns = chunk.match(CJK_RUN);
+    if (cjkRuns && cjkRuns.length > 0) {
+      for (const run of cjkRuns) {
+        if (run.length === 1) {
+          terms.push(run);
+        } else {
+          for (let i = 0; i < run.length - 1; i++) {
+            terms.push(run.slice(i, i + 2));
+          }
+        }
+      }
+      const rest = chunk.replace(CJK_RUN, " ").trim().toLowerCase();
+      if (rest) {
+        terms.push(...rest.split(/\s+/).filter(Boolean));
+      }
+    } else {
+      terms.push(chunk.toLowerCase());
+    }
+  }
+  return [...new Set(terms.filter((t) => /[\p{L}\p{N}]/u.test(t)))].slice(0, maxTerms);
+}
+function rankByTerms(rows, terms, textOf, limit) {
+  if (rows.length === 0 || terms.length === 0) return [];
+  const docs = rows.map((row) => textOf(row).toLowerCase());
+  const weights = terms.map((term) => {
+    let df = 0;
+    for (const doc of docs) {
+      if (doc.includes(term)) df++;
+    }
+    return df === 0 ? 0 : Math.log(1 + rows.length / df);
+  });
+  const scored = [];
+  for (let i = 0; i < docs.length; i++) {
+    let score = 0;
+    let hits = 0;
+    for (let j = 0; j < terms.length; j++) {
+      if (weights[j] > 0 && docs[i].includes(terms[j])) {
+        score += weights[j];
+        hits++;
+      }
+    }
+    if (hits > 0) scored.push({ row: rows[i], score, hits });
+  }
+  scored.sort((a, b) => b.score - a.score || b.hits - a.hits);
+  return scored.slice(0, limit).map((item) => item.row);
+}
 function jaccard(a, b) {
   const setA = new Set(a.toLowerCase().split(/\s+/).filter(Boolean));
   const setB = new Set(b.toLowerCase().split(/\s+/).filter(Boolean));
