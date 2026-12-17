@@ -89,6 +89,8 @@ Before 1.7.0 the default was `context-hook`, which spliced the block in front of
 
 Retrieval is FTS5 keyword search by default; vector matching is available as an opt-in — see [Semantic search](#semantic-search).
 
+For automatic recall, the extension searches for up to 64 distinct whitespace-separated terms from the last 4,096 characters of the prompt. This keeps the current task in focus when a subagent inherits a long conversation. The limit applies to facts and selective lessons. Explicit `memory_search` queries are unchanged.
+
 | Setting | Behavior |
 |---------|----------|
 | *(default)* | Per-turn retrieval, stored as a hidden `pi-memory-recall` message |

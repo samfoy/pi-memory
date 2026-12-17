@@ -13,6 +13,8 @@ import os from "node:os";
 const MAX_CONTEXT_CHARS = 8000;
 const SEARCH_LIMIT = 15;
 const LESSON_SEARCH_LIMIT = 15;
+const MAX_RECALL_CHARS = 4096;
+const MAX_RECALL_TERMS = 64;
 
 export interface RecallIds {
   semantic: string[];
@@ -108,6 +110,20 @@ export async function buildContextBlock(
 
 // ─── Selective injection ─────────────────────────────────────────────
 
+// Subagents can inherit a transcript before the actual task. Bound the input
+// to synchronous FTS ranking (and its substring fallback) before either search.
+function recallQuery(prompt: string): string {
+  const start = Math.max(0, prompt.length - MAX_RECALL_CHARS);
+  const terms = prompt.slice(start).split(/\s+/);
+  if (start > 0 && !/\s/.test(prompt[start - 1])) terms.shift(); // partial word
+
+  const recent = new Set<string>();
+  for (let i = terms.length - 1; i >= 0 && recent.size < MAX_RECALL_TERMS; i--) {
+    if (terms[i]) recent.add(terms[i]);
+  }
+  return [...recent].reverse().join(" ");
+}
+
 async function buildSelectiveBlock(store: MemoryStore, prompt: string, cwd: string | undefined, config: InjectorConfig | undefined, recalled: Recalled): Promise<ContextBlock> {
   const sections: string[] = [];
   let semanticCount = 0;
@@ -115,7 +131,8 @@ async function buildSelectiveBlock(store: MemoryStore, prompt: string, cwd: stri
   const mode = config?.lessonInjection ?? "all";
 
   // Search semantic memory using the user's prompt
-  const results = store.searchSemantic(prompt, SEARCH_LIMIT);
+  const query = recallQuery(prompt.trimEnd());
+  const results = store.searchSemantic(query, SEARCH_LIMIT);
 
   // Also search with project slug if we have a cwd, to pull in project context
   const slug = cwd ? projectSlug(cwd) : "";
@@ -172,7 +189,7 @@ async function buildSelectiveBlock(store: MemoryStore, prompt: string, cwd: stri
   }
 
   const lessons = (mode === "selective"
-    ? getRelevantLessons(store, prompt, cwd)
+    ? getRelevantLessons(store, query, cwd)
     : store.listLessons(undefined, 50, slug || undefined)
   ).filter(l => !recalled.lessons.has(l.id));
   const lessonLines = lessonSections(lessons, sections);

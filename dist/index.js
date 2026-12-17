@@ -446,6 +446,8 @@ import os from "node:os";
 var MAX_CONTEXT_CHARS = 8e3;
 var SEARCH_LIMIT = 15;
 var LESSON_SEARCH_LIMIT = 15;
+var MAX_RECALL_CHARS = 4096;
+var MAX_RECALL_TERMS = 64;
 var NOTHING_RECALLED = { semantic: /* @__PURE__ */ new Set(), lessons: /* @__PURE__ */ new Set() };
 function semanticRecallId(entry) {
   return `${entry.key}#${createHash("sha256").update(entry.value).digest("hex").slice(0, 12)}`;
@@ -456,12 +458,23 @@ async function buildContextBlock(store, cwd, prompt, config, recalled = NOTHING_
   }
   return buildFallbackBlock(store, cwd);
 }
+function recallQuery(prompt) {
+  const start = Math.max(0, prompt.length - MAX_RECALL_CHARS);
+  const terms = prompt.slice(start).split(/\s+/);
+  if (start > 0 && !/\s/.test(prompt[start - 1])) terms.shift();
+  const recent = /* @__PURE__ */ new Set();
+  for (let i = terms.length - 1; i >= 0 && recent.size < MAX_RECALL_TERMS; i--) {
+    if (terms[i]) recent.add(terms[i]);
+  }
+  return [...recent].reverse().join(" ");
+}
 async function buildSelectiveBlock(store, prompt, cwd, config, recalled) {
   const sections = [];
   let semanticCount = 0;
   let lessonCount = 0;
   const mode = config?.lessonInjection ?? "all";
-  const results = store.searchSemantic(prompt, SEARCH_LIMIT);
+  const query = recallQuery(prompt.trimEnd());
+  const results = store.searchSemantic(query, SEARCH_LIMIT);
   const slug = cwd ? projectSlug(cwd) : "";
   if (slug) {
     const projectResults = store.searchSemantic(slug, 5);
@@ -497,7 +510,7 @@ async function buildSelectiveBlock(store, prompt, cwd, config, recalled) {
     sections.push(formatSection("Relevant Memory", semanticLines.map((l) => l.line)));
     semanticCount = semanticLines.length;
   }
-  const lessons = (mode === "selective" ? getRelevantLessons(store, prompt, cwd) : store.listLessons(void 0, 50, slug || void 0)).filter((l) => !recalled.lessons.has(l.id));
+  const lessons = (mode === "selective" ? getRelevantLessons(store, query, cwd) : store.listLessons(void 0, 50, slug || void 0)).filter((l) => !recalled.lessons.has(l.id));
   const lessonLines = lessonSections(lessons, sections);
   lessonCount = lessons.length;
   if (sections.length === 0) {

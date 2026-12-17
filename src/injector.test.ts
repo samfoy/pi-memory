@@ -27,6 +27,27 @@ describe("buildContextBlock", () => {
     assert.equal(stats.lessons, 0);
   });
 
+  it("bounds both automatic searches and keeps the task after inherited history", async (t) => {
+    const facts = t.mock.method(store, "searchSemantic");
+    const lessons = t.mock.method(store, "searchLessons");
+    const history = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
+    const prompt = `${history} ${"repeat ".repeat(100)}latest request`;
+    await buildContextBlock(store, undefined, prompt, { lessonInjection: "selective" });
+
+    const [query] = facts.mock.calls[0].arguments;
+    assert.equal(lessons.mock.calls[0].arguments[0], query);
+    const terms = query.split(/\s+/);
+    assert.equal(terms.length, 64);
+    assert.equal(new Set(terms).size, terms.length);
+    assert.deepEqual(terms.slice(-4), ["word199", "repeat", "latest", "request"]);
+  });
+
+  it("skips a word split by the recall window instead of searching for its suffix", async (t) => {
+    const facts = t.mock.method(store, "searchSemantic");
+    await buildContextBlock(store, undefined, `${"x".repeat(10000)} editor`);
+    assert.equal(facts.mock.calls[0].arguments[0], "editor");
+  });
+
   it("includes preferences in fallback mode (no prompt)", async () => {
     store.setSemantic("pref.editor", "vim", 0.9, "user");
     const { text, stats } = await buildContextBlock(store);
